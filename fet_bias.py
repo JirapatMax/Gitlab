@@ -323,6 +323,152 @@ def _load_line_data(vdd: float, rd: float, rs: float, *, idq_ma: float | None, v
     return {"vds": vds_vals, "id_ma": id_vals, "q": q}
 
 
+def _emos_curve_data(k: float, vt: float, vg: float, rs: float, *, idq_ma: float | None, vgsq_v: float | None,
+                     vgs_override_max: float | None = None) -> dict:
+    vgs_min = min(-0.5, vt - 1.0)
+    vgs_max = max(vt + 3.0, vg + 1.0, (vgsq_v or vt) + 1.5)
+    if vgs_override_max is not None:
+        vgs_max = max(vgs_max, vgs_override_max)
+    if vgsq_v is not None:
+        vgs_min = min(vgs_min, vgsq_v - 0.5)
+        vgs_max = max(vgs_max, vgsq_v + 0.5)
+    steps = 120
+    vgs_vals = [vgs_min + i * (vgs_max - vgs_min) / steps for i in range(steps + 1)]
+    id_vals = [k * (vgs - vt) ** 2 if vgs > vt else 0.0 for vgs in vgs_vals]
+    bias_vgs: list[float] = []
+    bias_id: list[float] = []
+    if abs(rs) < 1e-12:
+        x = vg
+        max_id = max(id_vals + [idq_ma or 0.0]) * 1.1 + 0.1
+        bias_vgs = [x, x]
+        bias_id = [0.0, max_id]
+    else:
+        for vgs in vgs_vals:
+            bias_vgs.append(vgs)
+            bias_id.append((vg - vgs) / rs)
+    q = {"vgs": vgsq_v, "id_ma": idq_ma} if idq_ma is not None and vgsq_v is not None else None
+    return {"vgs": vgs_vals, "id_ma": id_vals, "bias_vgs": bias_vgs, "bias_id_ma": bias_id, "q": q}
+
+
+def _emos_solution(case: str, values: dict[str, float]) -> dict:
+    result = _base_result(case, inputs_echo=values.copy())
+    vdd = values["vdd_v"]
+    rd = values["rd_kohm"]
+    rs = values["rs_kohm"]
+    vt = values["vt_v"]
+    k = values["k_mav2"]
+    bias = CASES[case]["bias"]
+
+    if bias == "fixed":
+        vg = values["vg_v"]
+        source_a = vg
+        source_b = rs
+        eq_bias = "VGS = VG - ID*RS"
+    elif bias == "voltage_divider":
+        r1 = values["r1_kohm"]
+        r2 = values["r2_kohm"]
+        vg = vdd * r2 / (r1 + r2)
+        source_a = vg
+        source_b = rs
+        eq_bias = "VG = VDD*R2/(R1+R2), VGS = VG - ID*RS"
+    elif bias == "drain_feedback":
+        # Source grounded, gate tied to drain through RG (IG~0): VGS = VD = VDD - ID*RD
+        vg = None  # determined by operating point
+        source_a = vdd
+        source_b = rd
+        eq_bias = "VGS = VD = VDD - ID*RD (drain-to-gate feedback, IG~0)"
+    else:
+        result["warnings"] = [f"Unsupported bias for e-MOSFET solver: {bias}"]
+        return result
+
+    # ID = K*((A - B*ID) - VT)^2
+    # B^2*K*ID^2 - (2*B*K*(A-VT) + 1)*ID + K*(A-VT)^2 = 0
+    Acoef = source_b * source_b * k
+    Bcoef = -(2 * source_b * k * (source_a - vt) + 1)
+    Ccoef = k * (source_a - vt) * (source_a - vt)
+    roots = _solve_quadratic(Acoef, Bcoef, Ccoef) if abs(Acoef) > 1e-15 else [k * (source_a - vt) ** 2]
+
+    candidates = []
+    for id_ma in roots:
+        if not math.isfinite(id_ma) or id_ma < -1e-9:
+            continue
+        id_ma = max(0.0, id_ma)
+        if bias == "drain_feedback":
+            vgs = vdd - id_ma * rd
+            vg_calc = vgs
+            vs = 0.0
+            vd = vdd - id_ma * rd
+            vds = vd - vs
+        else:
+            vgs = source_a - id_ma * source_b
+            vg_calc = source_a
+            vs = id_ma * rs
+            vd = vdd - id_ma * rd
+            vds = vdd - id_ma * (rd + rs)
+        if vgs <= vt + 1e-9:
+            continue
+        if vds < -1e-9 or vd < -1e-9:
+            continue
+        candidates.append((id_ma, vgs, vg_calc, vs, vd, vds))
+
+    if not candidates:
+        # cutoff / no physical root
+        if bias == "drain_feedback":
+            vgs = vdd
+            vg_calc = vdd
+            vs = 0.0
+            vd = vdd
+            vds = vdd
+        else:
+            vg_calc = source_a
+            vgs = source_a  # with ID=0
+            vs = 0.0
+            vd = vdd
+            vds = vdd
+        status = "cutoff" if vgs <= vt + 1e-9 else "no_physical_root"
+        warnings = ["Cutoff: VGS <= VT, so IDQ = 0 (enhancement MOSFET off)."] if status == "cutoff" else ["No physical root found for the selected model/inputs."]
+        result.update({
+            "idq_ma": 0.0, "vgsq_v": vgs, "vdsq_v": vds, "vg_v": vg_calc, "vs_v": vs, "vd_v": vd,
+            "status": status, "warnings": warnings,
+            "equations": ["ID = K*(VGS - VT)^2 (for VGS > VT), else 0", eq_bias, "VDS = VDD - ID*(RD+RS)"],
+            "curve_data": _emos_curve_data(k, vt, source_a, source_b, idq_ma=0.0 if status == "cutoff" else None, vgsq_v=vgs if status == "cutoff" else None),
+            "load_line_data": _load_line_data(vdd, rd, rs, idq_ma=0.0 if status == "cutoff" else None, vdsq_v=vds if status == "cutoff" else None),
+        })
+        return result
+
+    # choose root satisfying saturation condition if possible
+    def score(item):
+        id_ma, vgs, _vg_calc, _vs, _vd, vds = item
+        sat_ok = vds >= (vgs - vt) - 1e-9
+        return (0 if sat_ok else 1, abs(id_ma))
+    candidates.sort(key=score)
+    idq, vgs, vg_calc, vs, vd, vds = candidates[0]
+
+    warnings = []
+    status = "ok"
+    if vds < -1e-9:
+        status = "invalid"
+        warnings.append("VDS is negative; check supply/resistor values.")
+    elif vds < (vgs - vt) - 1e-9:
+        status = "region_not_satisfied"
+        warnings.append(f"Saturation condition not satisfied: VDS={vds:.4g} V < VGS-VT={vgs-vt:.4g} V. Square-law saturation model may not apply.")
+
+    result.update({
+        "idq_ma": idq,
+        "vgsq_v": vgs,
+        "vdsq_v": vds,
+        "vg_v": vg_calc,
+        "vs_v": vs,
+        "vd_v": vd,
+        "status": status,
+        "warnings": warnings,
+        "equations": ["ID = K*(VGS - VT)^2 (for VGS > VT)", eq_bias, "VDS = VDD - ID*(RD+RS)"],
+        "curve_data": _emos_curve_data(k, vt, source_a, source_b, idq_ma=idq, vgsq_v=vgs),
+        "load_line_data": _load_line_data(vdd, rd, rs, idq_ma=idq, vdsq_v=vds),
+    })
+    return result
+
+
 def solve_case(case: str, raw: Mapping[str, str]) -> tuple[dict | None, dict[str, str]]:
     """Parse and solve one EE case. Returns (result, errors)."""
     meta = CASES.get(case)
@@ -334,5 +480,7 @@ def solve_case(case: str, raw: Mapping[str, str]) -> tuple[dict | None, dict[str
 
     if meta["device"] in ("jfet", "dmosfet"):
         return _shockley_solution(case, values), {}
+    if meta["device"] == "emosfet":
+        return _emos_solution(case, values), {}
 
     return None, {"case": "not implemented"}

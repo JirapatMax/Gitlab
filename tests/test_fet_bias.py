@@ -65,3 +65,29 @@ def test_ee01_and_ee05_supported():
     assert e1 == {} and e5 == {}
     _approx(r1, idq_ma=2.0, vgsq_v=-2.0, vg_v=-2.0)
     _approx(r5, idq_ma=2.0, vgsq_v=-2.0, vg_v=0.0)
+
+
+def test_ee07_fixed_reference_and_cutoff():
+    r, _ = solve_case("EE07", {"vdd": "15", "rd": "2", "rs": "0", "vt": "2", "k": "1", "vg": "4"})
+    _approx(r, idq_ma=4.0, vgsq_v=4.0, vdsq_v=7.0, vg_v=4.0, vs_v=0.0, vd_v=7.0)
+    cut, _ = solve_case("EE07", {"vdd": "15", "rd": "2", "rs": "0", "vt": "2", "k": "1", "vg": "1"})
+    assert cut["status"] == "cutoff"
+    assert cut["idq_ma"] == 0.0
+
+
+def test_ee08_divider_reference():
+    r, _ = solve_case("EE08", {"vdd": "15", "rd": "2", "rs": "0.5", "vt": "2", "k": "0.5", "r1": "200", "r2": "100"})
+    _approx(r, idq_ma=2.0, vgsq_v=4.0, vdsq_v=10.0, vg_v=5.0, vs_v=1.0, vd_v=11.0)
+
+
+def test_ee09_drain_feedback_reference():
+    r, _ = solve_case("EE09", {"vdd": "12", "rd": "2", "rs": "0", "vt": "2", "k": "1"})
+    _approx(r, idq_ma=4.0, vgsq_v=4.0, vdsq_v=4.0, vg_v=4.0, vs_v=0.0, vd_v=4.0)
+    assert r["status"] == "ok"
+
+
+def test_region_warning_when_saturation_condition_fails():
+    # EE02 with low VDD: IDQ still 2mA by equation but VDS = 1V < VGS-VP = 2V
+    r, _ = solve_case("EE02", {"vdd": "7", "rd": "2", "rs": "1", "idss": "8", "vp": "-4"})
+    assert r["status"] == "region_not_satisfied"
+    assert any("VDS" in w or "region" in w.lower() for w in r["warnings"])
