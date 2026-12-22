@@ -39,7 +39,6 @@ REQUIRED_FIELDS = {
     "EE09": ("vdd", "rd", "rs", "vt", "k"),
 }
 
-FLOAT_FIELDS = ("vdd", "rd", "rs", "r1", "r2", "rg", "vg", "idss", "vp", "vt", "k")
 POSITIVE_FIELDS = {"vdd", "rd", "r1", "r2", "idss", "vt", "k"}
 NONNEGATIVE_FIELDS = {"rs", "rg"}
 NEGATIVE_FIELDS = {"vp"}
@@ -112,7 +111,7 @@ def parse_case_inputs(case: str, raw: Mapping[str, str]) -> tuple[dict[str, floa
     return normalized, {}
 
 
-def _base_result(case: str) -> dict:
+def _base_result(case: str, inputs_echo: dict | None = None) -> dict:
     meta = CASES[case]
     return {
         "case": case,
@@ -129,8 +128,199 @@ def _base_result(case: str) -> dict:
         "curve_data": {"vgs": [], "id_ma": [], "bias_vgs": [], "bias_id_ma": [], "q": None},
         "load_line_data": {"vds": [], "id_ma": [], "q": None},
         "equations": [],
-        "inputs_echo": {},
+        "inputs_echo": inputs_echo or {},
     }
+
+
+def _shockley_id(idss_ma: float, vgs_v: float, vp_v: float) -> float:
+    return idss_ma * (1.0 - vgs_v / vp_v) ** 2
+
+
+def _solve_quadratic(a: float, b: float, c: float) -> list[float]:
+    if abs(a) < 1e-15:
+        if abs(b) < 1e-15:
+            return []
+        return [-c / b]
+    disc = b * b - 4 * a * c
+    if disc < -1e-9:
+        return []
+    if disc < 0:
+        disc = 0.0
+    s = math.sqrt(disc)
+    return [(-b - s) / (2 * a), (-b + s) / (2 * a)]
+
+
+def _node_voltages(vdd_v: float, id_ma: float, rd_kohm: float, rs_kohm: float, vg_v: float) -> tuple[float, float, float, float]:
+    vs_v = id_ma * rs_kohm
+    vd_v = vdd_v - id_ma * rd_kohm
+    vds_v = vdd_v - id_ma * (rd_kohm + rs_kohm)
+    vgs_v = vg_v - vs_v
+    return vg_v, vs_v, vd_v, vds_v
+
+
+def _pick_shockley_root(roots: list[float], *, device: str, vp_v: float, vg_v: float, rs_kohm: float,
+                        vdd_v: float, rd_kohm: float) -> tuple[float | None, str | None]:
+    candidates = []
+    for id_ma in roots:
+        if not math.isfinite(id_ma) or id_ma < -1e-9:
+            continue
+        id_ma = max(0.0, id_ma)
+        vgs_v = vg_v - id_ma * rs_kohm
+        vs_v = id_ma * rs_kohm
+        vd_v = vdd_v - id_ma * rd_kohm
+        vds_v = vdd_v - id_ma * (rd_kohm + rs_kohm)
+        if device == "jfet":
+            # N-channel JFET: gate-source must not be forward biased in normal operation; VGS between VP and 0.
+            if vgs_v < vp_v - 1e-9 or vgs_v > 1e-9:
+                continue
+        else:
+            # d-MOSFET: VGS can be positive or negative but must stay above pinch-off for conduction model use.
+            if vgs_v < vp_v - 1e-9:
+                # below pinch-off is cutoff-ish for this model; allow as candidate but will be handled
+                pass
+        if vds_v < -1e-9 or vd_v < -1e-9:
+            continue
+        candidates.append((id_ma, vgs_v, vds_v))
+    if not candidates:
+        return None, "No physical root found for the selected model/inputs."
+    # Prefer root that satisfies saturation condition and, for JFET, is in [VP,0].
+    def score(item):
+        id_ma, vgs_v, vds_v = item
+        sat_ok = vds_v >= (vgs_v - vp_v) - 1e-9
+        in_range = (vp_v - 1e-9 <= vgs_v <= 1e-9) if device == "jfet" else (vgs_v >= vp_v - 1e-9)
+        return (0 if sat_ok else 1, 0 if in_range else 1, abs(id_ma))
+    candidates.sort(key=score)
+    return candidates[0][0], None
+
+
+def _shockley_solution(case: str, values: dict[str, float]) -> dict:
+    result = _base_result(case, inputs_echo=values.copy())
+    vdd = values["vdd_v"]
+    rd = values["rd_kohm"]
+    rs = values["rs_kohm"]
+    idss = values["idss_ma"]
+    vp = values["vp_v"]
+    meta = CASES[case]
+    device = meta["device"]
+    bias = meta["bias"]
+
+    if bias == "fixed":
+        vg = values["vg_v"]
+        eq_bias = "VGS = VG - ID*RS"
+    elif bias == "self":
+        vg = 0.0
+        eq_bias = "VG = 0, VGS = -ID*RS"
+    elif bias == "voltage_divider":
+        r1 = values["r1_kohm"]
+        r2 = values["r2_kohm"]
+        vg = vdd * r2 / (r1 + r2)
+        eq_bias = "VG = VDD*R2/(R1+R2), VGS = VG - ID*RS"
+    else:
+        result["warnings"] = [f"Unsupported bias for Shockley solver: {bias}"]
+        return result
+
+    # ID = IDSS*(1 - (VG - ID*RS)/VP)^2
+    # => rs^2*ID^2 + (2*rs*(VP-VG) - VP^2/IDSS)*ID + (VP-VG)^2 = 0
+    A = rs * rs
+    Bcoef = 2 * rs * (vp - vg) - (vp * vp) / idss
+    Ccoef = (vp - vg) * (vp - vg)
+    roots = _solve_quadratic(A, Bcoef, Ccoef) if abs(A) > 1e-15 else [idss * (1 - (vg - 0) / vp) ** 2]
+    idq, err = _pick_shockley_root(roots, device=device, vp_v=vp, vg_v=vg, rs_kohm=rs, vdd_v=vdd, rd_kohm=rd)
+    if idq is None:
+        result.update({"vg_v": vg, "status": "no_physical_root", "warnings": [err or "No physical root."], "equations": [eq_bias, "ID = IDSS*(1 - VGS/VP)^2"]})
+        result["curve_data"] = _shockley_curve_data(idss, vp, vg, rs, idq_ma=None, vgsq_v=None)
+        result["load_line_data"] = _load_line_data(vdd, rd, rs, idq_ma=None, vdsq_v=None)
+        return result
+
+    vgs = vg - idq * rs
+    vs = idq * rs
+    vd = vdd - idq * rd
+    vds = vdd - idq * (rd + rs)
+
+    warnings: list[str] = []
+    status = "ok"
+    if vds < -1e-9:
+        status = "invalid"
+        warnings.append("VDS is negative; check supply/resistor values.")
+    elif vds < (vgs - vp) - 1e-9:
+        status = "region_not_satisfied"
+        warnings.append(f"Saturation condition not satisfied: VDS={vds:.4g} V < VGS-VP={vgs-vp:.4g} V. Shockley saturation model may not apply.")
+    if device == "jfet" and vgs > 1e-9:
+        status = "invalid"
+        warnings.append("JFET N-channel requires VGS <= 0 for normal reverse-biased gate operation.")
+    if device == "jfet" and vgs < vp - 1e-9:
+        status = "cutoff"
+        warnings.append("VGS is below VP (cutoff).")
+        idq = 0.0
+        vgs = vg - idq * rs
+        vs = 0.0
+        vd = vdd
+        vds = vdd
+    if device == "dmosfet" and vgs < vp - 1e-9:
+        status = "cutoff"
+        warnings.append("VGS is below VP (cutoff).")
+        idq = 0.0
+        vgs = vg - idq * rs
+        vs = 0.0
+        vd = vdd
+        vds = vdd
+
+    result.update({
+        "idq_ma": idq,
+        "vgsq_v": vgs,
+        "vdsq_v": vds,
+        "vg_v": vg,
+        "vs_v": vs,
+        "vd_v": vd,
+        "status": status,
+        "warnings": warnings,
+        "equations": ["ID = IDSS*(1 - VGS/VP)^2", eq_bias, "VDS = VDD - ID*(RD+RS)"],
+        "curve_data": _shockley_curve_data(idss, vp, vg, rs, idq_ma=idq, vgsq_v=vgs),
+        "load_line_data": _load_line_data(vdd, rd, rs, idq_ma=idq, vdsq_v=vds),
+    })
+    return result
+
+
+def _shockley_curve_data(idss: float, vp: float, vg: float, rs: float, *, idq_ma: float | None, vgsq_v: float | None) -> dict:
+    vgs_min = min(vp * 1.2, -abs(vp) * 1.2)
+    vgs_max = max(0.5, abs(vp) * 0.5)
+    # include Q
+    if vgsq_v is not None:
+        vgs_min = min(vgs_min, vgsq_v - 0.5)
+        vgs_max = max(vgs_max, vgsq_v + 0.5)
+    steps = 120
+    vgs_vals = [vgs_min + i * (vgs_max - vgs_min) / steps for i in range(steps + 1)]
+    id_vals = []
+    for vgs in vgs_vals:
+        if vgs < vp:
+            id_vals.append(0.0)
+        else:
+            id_vals.append(_shockley_id(idss, vgs, vp))
+    # bias line: VGS = VG - ID*RS => ID = (VG - VGS)/RS (or vertical line when RS==0)
+    bias_vgs = []
+    bias_id = []
+    if abs(rs) < 1e-12:
+        # fixed VGS
+        x = vg
+        for y in [0.0, max(id_vals + [idq_ma or 0.0]) * 1.1 + 0.1]:
+            bias_vgs.append(x)
+            bias_id.append(y)
+    else:
+        for vgs in vgs_vals:
+            id_line = (vg - vgs) / rs
+            bias_vgs.append(vgs)
+            bias_id.append(id_line)
+    q = {"vgs": vgsq_v, "id_ma": idq_ma} if idq_ma is not None and vgsq_v is not None else None
+    return {"vgs": vgs_vals, "id_ma": id_vals, "bias_vgs": bias_vgs, "bias_id_ma": bias_id, "q": q}
+
+
+def _load_line_data(vdd: float, rd: float, rs: float, *, idq_ma: float | None, vdsq_v: float | None) -> dict:
+    rtotal = rd + rs
+    id_max = (vdd / rtotal) if rtotal > 1e-12 else 0.0
+    vds_vals = [0.0, vdd]
+    id_vals = [id_max, 0.0]
+    q = {"vds": vdsq_v, "id_ma": idq_ma} if idq_ma is not None and vdsq_v is not None else None
+    return {"vds": vds_vals, "id_ma": id_vals, "q": q}
 
 
 def solve_case(case: str, raw: Mapping[str, str]) -> tuple[dict | None, dict[str, str]]:
@@ -141,4 +331,8 @@ def solve_case(case: str, raw: Mapping[str, str]) -> tuple[dict | None, dict[str
     values, errors = parse_case_inputs(case, raw)
     if values is None:
         return None, errors
+
+    if meta["device"] in ("jfet", "dmosfet"):
+        return _shockley_solution(case, values), {}
+
     return None, {"case": "not implemented"}

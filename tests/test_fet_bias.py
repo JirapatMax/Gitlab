@@ -30,3 +30,38 @@ def test_parse_rejects_missing_and_bad_values():
 def test_parse_rejects_wrong_sign_vp_and_nonpositive_vdd():
     _, errors = parse_case_inputs("EE01", {"vdd": "0", "rd": "2", "rs": "0", "idss": "8", "vp": "4", "vg": "-2"})
     assert "vdd" in errors and "vp" in errors
+
+
+def _approx(result, **expected):
+    for k, v in expected.items():
+        assert abs(result[k] - v) < 1e-3, (k, result[k], v)
+
+
+def test_ee02_self_bias_reference():
+    r, err = solve_case("EE02", {"vdd": "15", "rd": "2", "rs": "1", "idss": "8", "vp": "-4"})
+    assert err == {}
+    _approx(r, idq_ma=2.0, vgsq_v=-2.0, vdsq_v=9.0, vg_v=0.0, vs_v=2.0, vd_v=11.0)
+    assert r["status"] == "ok"
+
+
+def test_ee03_voltage_divider_reference():
+    r, _ = solve_case("EE03", {"vdd": "15", "rd": "1", "rs": "1", "idss": "8", "vp": "-4", "r1": "400", "r2": "100"})
+    _approx(r, idq_ma=4.127017, vgsq_v=-1.127017, vdsq_v=6.745967, vg_v=3.0, vs_v=4.127017, vd_v=10.872983)
+
+
+def test_ee04_dmos_fixed_positive_vgs():
+    r, _ = solve_case("EE04", {"vdd": "15", "rd": "0.5", "rs": "0", "idss": "8", "vp": "-4", "vg": "1"})
+    _approx(r, idq_ma=12.5, vgsq_v=1.0, vdsq_v=8.75, vg_v=1.0, vs_v=0.0, vd_v=8.75)
+
+
+def test_ee06_dmos_voltage_divider_reference():
+    r, _ = solve_case("EE06", {"vdd": "15", "rd": "0.5", "rs": "0.2", "idss": "8", "vp": "-4", "r1": "400", "r2": "100"})
+    _approx(r, idq_ma=11.266028, vgsq_v=0.746794, vdsq_v=7.11378, vg_v=3.0, vs_v=2.253206, vd_v=9.366986)
+
+
+def test_ee01_and_ee05_supported():
+    r1, e1 = solve_case("EE01", {"vdd": "15", "rd": "2", "rs": "0", "idss": "8", "vp": "-4", "vg": "-2"})
+    r5, e5 = solve_case("EE05", {"vdd": "15", "rd": "2", "rs": "1", "idss": "8", "vp": "-4"})
+    assert e1 == {} and e5 == {}
+    _approx(r1, idq_ma=2.0, vgsq_v=-2.0, vg_v=-2.0)
+    _approx(r5, idq_ma=2.0, vgsq_v=-2.0, vg_v=0.0)
