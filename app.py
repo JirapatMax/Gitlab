@@ -16,6 +16,9 @@ from dc_bias import (
 )
 from charts import bode_svg, wave_svg
 from formatting import si
+from fet_bias import CASES as FET_CASES, solve_case as solve_fet_case
+from fet_charts import loadline_svg as fet_loadline_svg, transfer_svg as fet_transfer_svg
+from fet_schematic import schematic_svg as fet_schematic_svg
 
 app = Flask(__name__)
 
@@ -189,6 +192,81 @@ def simulator_run():
     if result.get("field_errors"):
         errors = {**errors, **result["field_errors"]}
     return _render_simulator(raw, errors, result, analysis)
+
+
+FET_DEFAULTS = {
+    "EE01": {"vdd": "15", "rd": "2", "rs": "0", "idss": "8", "vp": "-4", "vg": "-2", "r1": "", "r2": "", "vt": "", "k": "", "rg": "1000"},
+    "EE02": {"vdd": "15", "rd": "2", "rs": "1", "idss": "8", "vp": "-4", "vg": "", "r1": "", "r2": "", "vt": "", "k": "", "rg": "1000"},
+    "EE03": {"vdd": "15", "rd": "1", "rs": "1", "idss": "8", "vp": "-4", "vg": "", "r1": "400", "r2": "100", "vt": "", "k": "", "rg": ""},
+    "EE04": {"vdd": "15", "rd": "0.5", "rs": "0", "idss": "8", "vp": "-4", "vg": "1", "r1": "", "r2": "", "vt": "", "k": "", "rg": "1000"},
+    "EE05": {"vdd": "15", "rd": "2", "rs": "1", "idss": "8", "vp": "-4", "vg": "", "r1": "", "r2": "", "vt": "", "k": "", "rg": "1000"},
+    "EE06": {"vdd": "15", "rd": "0.5", "rs": "0.2", "idss": "8", "vp": "-4", "vg": "", "r1": "400", "r2": "100", "vt": "", "k": "", "rg": ""},
+    "EE07": {"vdd": "15", "rd": "2", "rs": "0", "idss": "", "vp": "", "vg": "4", "r1": "", "r2": "", "vt": "2", "k": "1", "rg": "1000"},
+    "EE08": {"vdd": "15", "rd": "2", "rs": "0.5", "idss": "", "vp": "", "vg": "", "r1": "200", "r2": "100", "vt": "2", "k": "0.5", "rg": ""},
+    "EE09": {"vdd": "12", "rd": "2", "rs": "0", "idss": "", "vp": "", "vg": "", "r1": "", "r2": "", "vt": "2", "k": "1", "rg": "10000"},
+}
+
+FET_FIELDS = ("vdd", "rd", "rs", "r1", "r2", "rg", "vg", "idss", "vp", "vt", "k")
+
+
+def _fet_defaults(case: str) -> dict[str, str]:
+    base = {name: "" for name in FET_FIELDS}
+    base.update(FET_DEFAULTS.get(case, FET_DEFAULTS["EE02"]))
+    base["case"] = case
+    return base
+
+
+def _render_fet(raw, errors, result):
+    case = (raw.get("case") or "EE02").upper()
+    if case not in FET_CASES:
+        case = "EE02"
+    raw = {**_fet_defaults(case), **raw, "case": case}
+    schematic = ""
+    transfer = ""
+    loadline = ""
+    if result:
+        schematic = fet_schematic_svg(case, result.get("inputs_echo", {}))
+        transfer = fet_transfer_svg(result)
+        loadline = fet_loadline_svg(result)
+    else:
+        # show schematic for selected case with raw values for context
+        try:
+            from fet_bias import parse_case_inputs as _parse
+            vals, _ = _parse(case, raw)
+        except Exception:
+            vals = None
+        schematic = fet_schematic_svg(case, vals or raw)
+    return render_template(
+        "fet.html",
+        raw=raw,
+        errors=errors,
+        result=result,
+        cases=FET_CASES,
+        case=case,
+        case_meta=FET_CASES[case],
+        schematic=schematic,
+        transfer_svg=transfer,
+        loadline_svg=loadline,
+    )
+
+
+@app.get("/fet")
+def fet_index():
+    case = (request.args.get("case") or "EE02").upper()
+    if case not in FET_CASES:
+        case = "EE02"
+    return _render_fet(_fet_defaults(case), {}, None)
+
+
+@app.post("/fet")
+def fet_analyze():
+    case = (request.form.get("case") or "EE02").upper()
+    raw = {name: request.form.get(name, "") for name in FET_FIELDS}
+    raw["case"] = case
+    result, errors = solve_fet_case(case, raw)
+    if errors:
+        return _render_fet(raw, errors, None), 400
+    return _render_fet(raw, {}, result)
 
 
 if __name__ == "__main__":

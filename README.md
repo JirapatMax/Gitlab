@@ -269,23 +269,45 @@ node `in` (หลังแหล่งสัญญาณก่อน `Cin`) แ�
   ที่มาของ BJT model, log/raw ของ ngspice ที่รันบนเครื่องผู้ใช้, และการยืนยัน
   ผล B1–B8 จาก browser จริงตามตารางใน `docs/validation.md`
 
+## Lab 06 — FET Q-Point Analyzer
+
+หน้า `/fet` (เพิ่มบน repo เดิม โดยไม่แก้ logic BJT เดิม) วิเคราะห์ DC bias ของ N-channel FET ครบ EE01–EE09:
+JFET/d-MOSFET/e-MOSFET กับ Fixed / Self / Voltage Divider / Drain Feedback ตามสเปก
+
+- กรอกพารามิเตอร์ (V, kΩ, mA, K ใน mA/V²) แล้วคำนวณ `IDQ, VGSQ, VDSQ, VG, VS, VD`
+- แสดง Transfer curve + Bias line + Q และ DC load line + Q (SVG จากผลคำนวณจริง)
+- แสดง schematic SVG แยกสัญลักษณ์ JFET/MOSFET และวงจร drain feedback
+- เตือน `cutoff` / `region_not_satisfied` / `no_physical_root` เมื่อโมเดลไม่ครอบคลุม
+- บันทึกผลการตรวจเทียบสมการ, sensitivity, คำตอบคำถามสรุป 5 ข้อ และภาพหน้าจอไว้ใน [`docs/lab06-validation.md`](docs/lab06-validation.md)
+
+```powershell
+.venv\Scripts\python.exe -m flask --app app run
+# เปิด http://127.0.0.1:5000/fet
+.venv\Scripts\python.exe -m pytest -q
+```
+
 ## Files
 
 ```
-app.py                      Flask routes: Lab 03 `/` และ Lab 04 `/simulator`
+app.py                      Flask routes: Lab 03 `/`, Lab 04 `/simulator`, Lab 06 `/fet`
 bjt_bias.py                 วิศวกรรมเดิมของ Lab 02 (Divider, exact/approx, region)
 dc_bias.py                  solve_fixed/solve_emitter/solve_divider + validator
+fet_bias.py                 Lab 06 FET solver EE01–EE09 + validation + region/cutoff checks
+fet_charts.py               Lab 06 SVG transfer/bias curve และ DC drain load line
+fet_schematic.py            Lab 06 SVG schematics แยก JFET / d-MOSFET / e-MOSFET
 formatting.py               SI-prefix number formatting
 spice_engine.py             validate → netlist → subprocess ngspice → parse raw
 charts.py                   SVG Bode/waveform จาก parsed vectors เท่านั้น
 templates/index.html        mode selector, ฟอร์มตามโหมด, ผลลัพธ์, การตรวจสอบ
 templates/simulator.html    ฟอร์ม CE, status strip, กราฟ, ตาราง SPICE vs Analytical
-static/style.css            stylesheet ร่วมของทั้งสองหน้า
-tests/                      102 tests: 71 เดิม + 31 ของ Lab 04
+templates/fet.html          Lab 06 FET analyzer UI, schematic, ผลลัพธ์, กราฟ
+static/style.css            stylesheet ร่วมของทุกหน้า
+tests/                      124 tests: 71 เดิม + 31 ของ Lab 04 + 22 ของ Lab 06
 docs/validation.md          A1–A5 และ B1–B8, ค่าอ้างอิง, หลักฐาน, บทบาท MCP
+docs/lab06-validation.md    Lab 06 EE01–EE09, เทียบสมการ, sensitivity, คำถามสรุป 5 ข้อ
 docs/reference_calculation.py   สคริปต์คำนวณค่าอ้างอิงอิสระของ Lab 03
 docs/evidence/              ภาพหน้าจอและ log ตัวอย่างจากเบราว์เซอร์/ngspice จริง
-docs/superpowers/           spec/plan ของ Lab 02 และ Lab 04
+docs/superpowers/           spec/plan ของ Lab 02, Lab 04 และ Lab 06
 requirements.txt            Flask, pytest (ไม่รวม ngspice binary)
 ```
 
@@ -300,8 +322,10 @@ requirements.txt            Flask, pytest (ไม่รวม ngspice binary)
 ## Submission
 
 - GitHub: <https://github.com/JirapatMax/Gitlab>
-- งาน Lab 3 และ Lab 4 อยู่บน branch `main` (commit เดียวกัน)
-- Commit SHA ของงาน Lab 4 ดูได้จาก `git log -1 --format=%H` หรือหน้า GitHub
+- งาน Lab 3 และ Lab 4 อยู่บน branch `main`
+- งาน Lab 6 พัฒนาบน branch `lab06-fet-qpoint` (พร้อม merge เข้า `main` ผ่าน Pull Request)
+- หลักฐาน Lab 6: [`docs/lab06-validation.md`](docs/lab06-validation.md) และภาพหน้าจอ `docs/evidence/lab06-*.png`
+- Commit SHA ดูได้จาก `git log -1 --format=%H` หรือหน้า GitHub
   ที่ <https://github.com/JirapatMax/Gitlab/commits/main>
 
 ## Limitations
