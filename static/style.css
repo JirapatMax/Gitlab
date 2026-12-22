@@ -678,15 +678,3 @@ button:active { transform: translateY(1px); }
   .chart .tick { font-size: 9px; }
   .chart .axis-title { font-size: 10px; }
 }
-
-/* Lab 06 FET */
-#fetForm .field-row { grid-template-columns: minmax(0, 1fr) 74px 44px; }
-#fetForm .field .unit { white-space: nowrap; }
-.chart-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-.chart-wrap svg, .schematic-wrap svg { width:100%; height:auto; display:block; }
-.equation-block { margin-top:12px; padding-top:10px; border-top:1px solid #e6ecf4; }
-.equation-block h3 { margin:0 0 6px; font-size:0.95rem; color:#103658; }
-.equation-block ul { margin:0; padding-left:1.2em; }
-.equation-block li { margin:4px 0; }
-.muted.small { font-size:0.85rem; }
-@media (max-width: 900px) { .chart-grid { grid-template-columns:1fr; } }
