@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Lab 06 FET Q-Point Analyzer{% endblock %}
+
+{% macro field(name, label, unit, hint, raw, errors) -%}
+<div class="field" data-field="{{ name }}">
+  <div class="field-row">
+    <label for="{{ name }}">{{ label }} <span class="hint">({{ hint }})</span></label>
+    <input type="number" step="any" id="{{ name }}" name="{{ name }}" value="{{ raw.get(name, '') }}" autocomplete="off">
+    <span class="unit">{{ unit }}</span>
+  </div>
+  {% if errors.get(name) %}<p class="error">{{ errors[name] }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{% block content %}
+<header class="page-head">
+  <div class="page-head-row">
+    <h1>Lab 06: FET DC Bias &amp; Q-Point Analyzer</h1>
+    <span class="course">ENG29 2121 · Engineering Electronics</span>
+  </div>
+  <p class="subtitle">N-channel JFET / d-MOSFET / e-MOSFET · EE01–EE09
+     &middot; <a href="{{ url_for('index') }}">BJT Lab 03</a>
+     &middot; <a href="{{ url_for('simulator') }}">SPICE Simulator</a></p>
+</header>
+
+<form class="mode-bar" method="get" action="/fet" id="caseSelectForm">
+  <label for="case">Case</label>
+  <select id="case" name="case">
+    {% for cid, meta in cases.items() %}
+    <option value="{{ cid }}" {% if case == cid %}selected{% endif %}>{{ cid }} — {{ meta.label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="secondary">Load case</button>
+  <span class="mode-note">{{ case_meta.label }}</span>
+</form>
+<script>
+  const caseSel = document.getElementById('case');
+  const hiddenCase = document.querySelector('#fetForm input[name="case"]');
+  const caseForm = document.getElementById('caseSelectForm');
+  if (caseSel && hiddenCase) {
+    caseSel.addEventListener('change', () => {
+      hiddenCase.value = caseSel.value;
+      if (caseForm) caseForm.submit();
+    });
+  }
+</script>
+{% if errors.get('case') %}<p class="error mode-error">{{ errors['case'] }}</p>{% endif %}
+
+<div class="grid">
+  <section class="card input-card">
+    <h2>Input Parameters</h2>
+    <p class="muted">หน่วย: V, kΩ, mA, K (mA/V²). กรอกเฉพาะค่าที่วงจรใช้ (ช่องที่ไม่เกี่ยวข้องจะถูกละไว้ได้).</p>
+    <form method="post" action="/fet" id="fetForm">
+      <input type="hidden" name="case" value="{{ case }}">
+      <div class="fields">
+        {{ field('vdd','VDD','V','Supply voltage',raw,errors) }}
+        {{ field('vg','VG / VGG','V','Gate bias (fixed cases)',raw,errors) }}
+        {{ field('r1','R1','kΩ','Upper divider',raw,errors) }}
+        {{ field('r2','R2','kΩ','Lower divider',raw,errors) }}
+        {{ field('rg','RG','kΩ','Gate resistor (optional/display)',raw,errors) }}
+        {{ field('rd','RD','kΩ','Drain resistor',raw,errors) }}
+        {{ field('rs','RS','kΩ','Source resistor',raw,errors) }}
+        {{ field('idss','IDSS','mA','JFET/d-MOSFET',raw,errors) }}
+        {{ field('vp','VP = VGS(off)','V','Negative for N-channel',raw,errors) }}
+        {{ field('vt','VT','V','e-MOSFET threshold',raw,errors) }}
+        {{ field('k','K','mA/V²','e-MOSFET constant',raw,errors) }}
+      </div>
+      <button type="submit">Calculate Q-Point</button>
+    </form>
+    <p class="muted small">Reference cases จากใบงาน: EE02/03/04/06/07/08/09 มีค่า default ให้เลือกจากเมนู Case แล้วกด Load case.</p>
+  </section>
+
+  <section class="card circuit-card">
+    <h2>Circuit Schematic</h2>
+    <div class="schematic-wrap">{{ schematic|safe }}</div>
+    <p class="caption">{{ case }} · {{ case_meta.label }} · สัญลักษณ์และการต่อวงจรอ้างอิงตามชนิดอุปกรณ์และวิธีไบอัสที่เลือก</p>
+  </section>
+
+  <section class="card results">
+    <h2>DC Q-Point Results</h2>
+    {% set rows = [
+      ('IDQ', result.idq_ma if result else none, 'mA'),
+      ('VGSQ', result.vgsq_v if result else none, 'V'),
+      ('VDSQ', result.vdsq_v if result else none, 'V'),
+      ('VG', result.vg_v if result else none, 'V'),
+      ('VS', result.vs_v if result else none, 'V'),
+      ('VD', result.vd_v if result else none, 'V')] %}
+    <div class="qtable">
+      {% for qlabel, qvalue, qunit in rows %}
+      <div class="qrow"><span class="qk">{{ qlabel }}</span><span class="qv">{% if qvalue is not none %}{{ '%.4g'|format(qvalue) }} {{ qunit }}{% else %}&mdash;{% endif %}</span></div>
+      {% endfor %}
+    </div>
+
+    {% if result %}
+    <div class="status status-{{ 'active' if result.status == 'ok' else 'saturation' }}">
+      <p class="status-title">Status: {{ result.status }}</p>
+      {% if result.warnings %}
+        {% for w in result.warnings %}<p class="status-text">{{ w }}</p>{% endfor %}
+      {% else %}
+        <p class="status-text">Operating point computed from the selected model and bias equations.</p>
+      {% endif %}
+    </div>
+    {% elif errors %}
+    <div class="status status-saturation">
+      <p class="status-title">Check the highlighted inputs</p>
+      <p class="status-text">Results are shown once every required value is valid.</p>
+    </div>
+    {% else %}
+    <div class="status status-idle">
+      <p class="status-title">No result yet</p>
+      <p class="status-text">Select a case, enter parameters, then press <strong>Calculate Q-Point</strong>.</p>
+    </div>
+    {% endif %}
+
+    {% if result and result.equations %}
+    <div class="equation-block">
+      <h3>Equations used</h3>
+      <ul>
+        {% for eq in result.equations %}<li><code>{{ eq }}</code></li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+{% if result %}
+<section class="card">
+  <h2>Graphical Q-Point</h2>
+  <div class="chart-grid">
+    <div>
+      <h3>A · Transfer Characteristic + Bias Line</h3>
+      <div class="chart-wrap">{{ transfer_svg|safe }}</div>
+    </div>
+    <div>
+      <h3>B · DC Drain Load Line + Q</h3>
+      <div class="chart-wrap">{{ loadline_svg|safe }}</div>
+    </div>
+  </div>
+  <p class="muted">กราฟวาดจากค่าที่คำนวณได้จริงของชุด input ปัจจุบัน (ไม่ใช่ภาพนิ่งตัวอย่าง). จุด Q มาจากคำตอบเดียวกับตารางผลลัพธ์.</p>
+</section>
+{% endif %}
+
+<section class="card goal">
+  <span class="tag">Lab 06</span>
+  <p>ครอบคลุม EE01–EE09 (JFET, d-MOSFET, e-MOSFET; Fixed / Self / Voltage Divider / Drain Feedback). ระบบตรวจ cutoff และเงื่อนไข operating region ของโมเดลที่ใช้ก่อนยืนยันผล.</p>
+</section>
+{% endblock %}
