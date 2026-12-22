@@ -269,6 +269,22 @@ node `in` (หลังแหล่งสัญญาณก่อน `Cin`) แ�
   ที่มาของ BJT model, log/raw ของ ngspice ที่รันบนเครื่องผู้ใช้, และการยืนยัน
   ผล B1–B8 จาก browser จริงตามตารางใน `docs/validation.md`
 
+## Lab 06 — FET Q-Point Analyzer
+
+หน้า `/fet` (เพิ่มบน repo เดิม โดยไม่แก้ logic BJT เดิม) วิเคราะห์ DC bias ของ N-channel FET ครบ EE01–EE09:
+JFET/d-MOSFET/e-MOSFET กับ Fixed / Self / Voltage Divider / Drain Feedback ตามสเปก
+
+- กรอกพารามิเตอร์ (V, kΩ, mA, K ใน mA/V²) แล้วคำนวณ `IDQ, VGSQ, VDSQ, VG, VS, VD`
+- แสดง Transfer curve + Bias line + Q และ DC load line + Q (SVG จากผลคำนวณจริง)
+- แสดง schematic SVG แยกสัญลักษณ์ JFET/MOSFET และวงจร drain feedback
+- เตือน `cutoff` / `region_not_satisfied` / `no_physical_root` เมื่อโมเดลไม่ครอบคลุม
+
+```powershell
+.venv\Scripts\python.exe -m flask --app app run
+# เปิด http://127.0.0.1:5000/fet
+.venv\Scripts\python.exe -m pytest -q
+```
+
 ## Files
 
 ```
