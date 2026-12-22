@@ -302,7 +302,7 @@ templates/index.html        mode selector, ฟอร์มตามโหมด,
 templates/simulator.html    ฟอร์ม CE, status strip, กราฟ, ตาราง SPICE vs Analytical
 templates/fet.html          Lab 06 FET analyzer UI, schematic, ผลลัพธ์, กราฟ
 static/style.css            stylesheet ร่วมของทุกหน้า
-tests/                      124 tests: 71 เดิม + 31 ของ Lab 04 + 22 ของ Lab 06
+tests/                      125 tests: 71 เดิม + 31 ของ Lab 04 + 23 ของ Lab 06
 docs/validation.md          A1–A5 และ B1–B8, ค่าอ้างอิง, หลักฐาน, บทบาท MCP
 docs/lab06-validation.md    Lab 06 EE01–EE09, เทียบสมการ, sensitivity, คำถามสรุป 5 ข้อ
 docs/reference_calculation.py   สคริปต์คำนวณค่าอ้างอิงอิสระของ Lab 03

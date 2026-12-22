@@ -12,7 +12,7 @@ Command:
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-Result: `124 passed` (includes existing BJT/Lab 03/Lab 04 tests and Lab 06 tests; no regressions observed).
+Result: `125 passed` (includes existing BJT/Lab 03/Lab 04 tests and 23 Lab 06 tests; no regressions observed).
 
 ## 2. Reference case coverage (EE01–EE09)
 

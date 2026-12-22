@@ -228,7 +228,7 @@ def _shockley_solution(case: str, values: dict[str, float]) -> dict:
     idq, err = _pick_shockley_root(roots, device=device, vp_v=vp, vg_v=vg, rs_kohm=rs, vdd_v=vdd, rd_kohm=rd)
     if idq is None:
         result.update({"vg_v": vg, "status": "no_physical_root", "warnings": [err or "No physical root."], "equations": [eq_bias, "ID = IDSS*(1 - VGS/VP)^2"]})
-        result["curve_data"] = _shockley_curve_data(idss, vp, vg, rs, idq_ma=None, vgsq_v=None)
+        result["curve_data"] = _shockley_curve_data(idss, vp, vg, rs, idq_ma=None, vgsq_v=None, device=device)
         result["load_line_data"] = _load_line_data(vdd, rd, rs, idq_ma=None, vdsq_v=None)
         return result
 
@@ -275,19 +275,26 @@ def _shockley_solution(case: str, values: dict[str, float]) -> dict:
         "status": status,
         "warnings": warnings,
         "equations": ["ID = IDSS*(1 - VGS/VP)^2", eq_bias, "VDS = VDD - ID*(RD+RS)"],
-        "curve_data": _shockley_curve_data(idss, vp, vg, rs, idq_ma=idq, vgsq_v=vgs),
+        "curve_data": _shockley_curve_data(idss, vp, vg, rs, idq_ma=idq, vgsq_v=vgs, device=device),
         "load_line_data": _load_line_data(vdd, rd, rs, idq_ma=idq, vdsq_v=vds),
     })
     return result
 
 
-def _shockley_curve_data(idss: float, vp: float, vg: float, rs: float, *, idq_ma: float | None, vgsq_v: float | None) -> dict:
-    vgs_min = min(vp * 1.2, -abs(vp) * 1.2)
-    vgs_max = max(0.5, abs(vp) * 0.5)
+def _shockley_curve_data(idss: float, vp: float, vg: float, rs: float, *, idq_ma: float | None, vgsq_v: float | None,
+                         device: str = "dmosfet") -> dict:
+    vgs_min = min(vp * 1.1, -abs(vp) * 1.1)
+    if device == "jfet":
+        vgs_max = 0.0
+        if vgsq_v is not None and vgsq_v > 0.0:
+            vgs_max = vgsq_v + 0.5
+    else:
+        vgs_max = max(0.5, abs(vp) * 0.5)
     # include Q
     if vgsq_v is not None:
         vgs_min = min(vgs_min, vgsq_v - 0.5)
-        vgs_max = max(vgs_max, vgsq_v + 0.5)
+        if device != "jfet":
+            vgs_max = max(vgs_max, vgsq_v + 0.5)
     steps = 120
     vgs_vals = [vgs_min + i * (vgs_max - vgs_min) / steps for i in range(steps + 1)]
     id_vals = []

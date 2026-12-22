@@ -122,9 +122,17 @@ def transfer_svg(result: Mapping) -> str:
         parts.append(f'<line x1="{LEFT}" y1="{sy(qy):.2f}" x2="{sx(qx):.2f}" y2="{sy(qy):.2f}" stroke="#8095a2" stroke-dasharray="5 5"/>')
         parts.append(f'<circle cx="{sx(qx):.2f}" cy="{sy(qy):.2f}" r="5.5" fill="#103658" stroke="#fff" stroke-width="2"/>')
         label = f"Q ({qx:.3g} V, {qy:.3g} mA)"
-        lx = min(sx(qx) + 8, LEFT + PLOT_W - 150)
-        ly = max(sy(qy) - 10, TOP + 14)
-        parts.append(f'<text x="{lx:.2f}" y="{ly:.2f}" font-size="12" fill="#103658" font-weight="700">{label}</text>')
+        px, py = sx(qx), sy(qy)
+        if px > LEFT + PLOT_W - 155:
+            lx, anchor = px - 10, "end"
+        else:
+            lx, anchor = px + 10, "start"
+        ly = py + 18 if py < TOP + 34 else py - 12
+        parts.append(
+            f'<text x="{lx:.2f}" y="{ly:.2f}" text-anchor="{anchor}" font-size="12" '
+            f'fill="#103658" font-weight="700" paint-order="stroke" stroke="#fff" '
+            f'stroke-width="4" stroke-linejoin="round">{label}</text>'
+        )
     parts.append(f'<text x="{LEFT+8}" y="{TOP+16}" font-size="12" fill="#087d87">Transfer curve</text>')
     parts.append(f'<text x="{LEFT+120}" y="{TOP+16}" font-size="12" fill="#bd7332">Bias line</text>')
     parts.append('</svg>')
@@ -169,9 +177,17 @@ def loadline_svg(result: Mapping) -> str:
         parts.append(f'<line x1="{LEFT}" y1="{sy(qy):.2f}" x2="{sx(qx):.2f}" y2="{sy(qy):.2f}" stroke="#8095a2" stroke-dasharray="5 5"/>')
         parts.append(f'<circle cx="{sx(qx):.2f}" cy="{sy(qy):.2f}" r="5.5" fill="#103658" stroke="#fff" stroke-width="2"/>')
         label = f"Q ({qx:.3g} V, {qy:.3g} mA)"
-        lx = min(sx(qx) + 8, LEFT + PLOT_W - 150)
-        ly = max(sy(qy) - 10, TOP + 14)
-        parts.append(f'<text x="{lx:.2f}" y="{ly:.2f}" font-size="12" fill="#103658" font-weight="700">{label}</text>')
+        px, py = sx(qx), sy(qy)
+        if px > LEFT + PLOT_W - 155:
+            lx, anchor = px - 10, "end"
+        else:
+            lx, anchor = px + 10, "start"
+        ly = py + 18 if py < TOP + 34 else py - 12
+        parts.append(
+            f'<text x="{lx:.2f}" y="{ly:.2f}" text-anchor="{anchor}" font-size="12" '
+            f'fill="#103658" font-weight="700" paint-order="stroke" stroke="#fff" '
+            f'stroke-width="4" stroke-linejoin="round">{label}</text>'
+        )
     parts.append(f'<text x="{LEFT+8}" y="{TOP+16}" font-size="12" fill="#4a6c9f">DC load line</text>')
     parts.append('</svg>')
     return "".join(parts)

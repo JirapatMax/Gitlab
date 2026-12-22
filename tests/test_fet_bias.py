@@ -91,3 +91,10 @@ def test_region_warning_when_saturation_condition_fails():
     r, _ = solve_case("EE02", {"vdd": "7", "rd": "2", "rs": "1", "idss": "8", "vp": "-4"})
     assert r["status"] == "region_not_satisfied"
     assert any("VDS" in w or "region" in w.lower() for w in r["warnings"])
+
+
+def test_jfet_transfer_curve_clamped_at_zero_while_dmos_allows_positive():
+    jfet_r, _ = solve_case("EE02", {"vdd": "15", "rd": "2", "rs": "1", "idss": "8", "vp": "-4"})
+    assert max(jfet_r["curve_data"]["vgs"]) <= 0.0 + 1e-9
+    dmos_r, _ = solve_case("EE06", {"vdd": "15", "rd": "0.5", "rs": "0.2", "idss": "8", "vp": "-4", "r1": "400", "r2": "100"})
+    assert max(dmos_r["curve_data"]["vgs"]) > 0.5
